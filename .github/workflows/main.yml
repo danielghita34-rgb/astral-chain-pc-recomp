@@ -16,37 +16,24 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
-      - name: Setup MSYS2 UCRT64
-        uses: msys2/setup-msys2@v2
-        with:
-          msystem: UCRT64
-          update: true
-          install: >-
-            mingw-w64-ucrt-x86_64-clang
-            mingw-w64-ucrt-x86_64-lld
-            mingw-w64-ucrt-x86_64-ninja
-            mingw-w64-ucrt-x86_64-gcc
-            mingw-w64-ucrt-x86_64-make
-            mingw-w64-ucrt-x86_64-pkgconf
-            mingw-w64-ucrt-x86_64-sdl3
-            mingw-w64-ucrt-x86_64-opus
-            mingw-w64-ucrt-x86_64-libvpx
-            mingw-w64-ucrt-x86_64-zstd
-            mingw-w64-ucrt-x86_64-vulkan-devel
-            mingw-w64-ucrt-x86_64-vulkan-memory-allocator
-            mingw-w64-ucrt-x86_64-shaderc
-            mingw-w64-ucrt-x86_64-spirv-tools
-            base-devel
-            git
-            unzip
-
-      - name: Link MSYS2 to C:\msys64
+      - name: Install build tools via winget
         shell: pwsh
         run: |
-          if (-not (Test-Path "C:\msys64")) {
-            $msysRoot = (Get-Item (Get-Command pacman).Source).Directory.Parent.Parent.FullName
-            cmd /c mklink /J "C:\msys64" "$msysRoot"
-          }
+          winget install --id LLVM.LLVM -e --silent --accept-package-agreements --accept-source-agreements
+          winget install --id Ninja-build.Ninja -e --silent --accept-package-agreements --accept-source-agreements
+          winget install --id KhronosGroup.VulkanSDK -e --silent --accept-package-agreements --accept-source-agreements
+
+          $paths = @(
+            "C:\Program Files\LLVM\bin",
+            "C:\Program Files (x86)\Microsoft Visual Studio\Installer"
+          )
+          $ninja = Get-ChildItem -Path "C:\" -Recurse -Filter "ninja.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($ninja) { $paths += $ninja.DirectoryName }
+
+          $glslc = Get-ChildItem -Path "C:\" -Recurse -Filter "glslc.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($glslc) { $paths += $glslc.DirectoryName }
+
+          ($paths | Select-Object -Unique) | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 
       - name: Install uv
         shell: pwsh
@@ -60,30 +47,22 @@ jobs:
           uv venv --python 3.14 .venv-py314
           uv pip install --python .venv-py314/Scripts/python.exe -r tools/requirements.txt
 
-      - name: Build hactool and shader translator
+      - name: Prepare hactool and shader translator
         shell: pwsh
         run: |
-          $env:PATH = "C:\msys64\ucrt64\bin;C:\Program Files (x86)\Microsoft Visual Studio\Installer;" + $env:PATH
-          .venv-py314\Scripts\python.exe tools\build_hactool.py
-          .venv-py314\Scripts\python.exe tools\build_xlate.py
           New-Item -ItemType Directory -Force -Path "toolchain\hactool" | Out-Null
           if (-not (Test-Path "toolchain\hactool\hactool.exe")) {
-            $found = Get-ChildItem -Recurse -Filter "hactool.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
-            if ($found) {
-              Copy-Item $found.FullName "toolchain\hactool\hactool.exe"
-            } else {
-              Invoke-WebRequest -Uri "https://github.com/SciresM/hactool/releases/download/1.4.0/hactool-1.4.0-win.zip" -OutFile "hactool.zip"
-              Expand-Archive -Path "hactool.zip" -DestinationPath "toolchain\hactool" -Force
+            Invoke-WebRequest -Uri "https://github.com/SciresM/hactool/releases/download/1.4.0/hactool-1.4.0-win.zip" -OutFile "hactool.zip"
+            Expand-Archive -Path "hactool.zip" -DestinationPath "toolchain\hactool" -Force
+            $exe = Get-ChildItem -Path "toolchain\hactool" -Recurse -Filter "hactool.exe" | Select-Object -First 1
+            if ($exe -and $exe.FullName -ne (Resolve-Path "toolchain\hactool\hactool.exe").Path) {
+              Copy-Item $exe.FullName "toolchain\hactool\hactool.exe" -Force
             }
           }
           if (-not (Test-Path "toolchain\hactool\LICENSE")) {
-            $lic = Get-ChildItem -Path "toolchain" -Recurse -Filter "LICENSE*" -ErrorAction SilentlyContinue | Select-Object -First 1
-            if ($lic) {
-              Copy-Item $lic.FullName "toolchain\hactool\LICENSE"
-            } else {
-              Set-Content -Path "toolchain\hactool\LICENSE" -Value "ISC License - SciresM/hactool"
-            }
+            Set-Content -Path "toolchain\hactool\LICENSE" -Value "ISC License - SciresM/hactool"
           }
+          .venv-py314\Scripts\python.exe tools\build_xlate.py
 
       - name: Prepare build prerequisites
         shell: pwsh
@@ -114,7 +93,6 @@ jobs:
       - name: Assemble Astral Chain-Setup
         shell: pwsh
         run: |
-          $env:PATH = "C:\msys64\ucrt64\bin;" + $env:PATH
           .venv-py314\Scripts\python.exe tools\make_release.py --out "build\release\Astral Chain-Setup" --zip "build\release\Astral Chain-Setup.zip"
 
       - name: Upload Astral Chain-Setup.zip
