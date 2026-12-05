@@ -6,15 +6,26 @@ on:
 jobs:
   build-release:
     runs-on: windows-latest
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Locate project root
+        id: root
+        shell: pwsh
+        run: |
+          if (Test-Path "tools\make_release.py") {
+            "dir=." | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          } elseif (Test-Path "astral-chain-pc-recomp\tools\make_release.py") {
+            "dir=astral-chain-pc-recomp" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          } else {
+            throw "No se encontro tools\make_release.py ni en la raiz ni en astral-chain-pc-recomp"
+          }
+
       - name: Setup .NET 10
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '10.0.x'
+          dotnet-version: "10.0.x"
 
       - name: Setup MSYS2 UCRT64
         uses: msys2/setup-msys2@v2
@@ -52,20 +63,21 @@ jobs:
           "C:\msys64\ucrt64\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 
       - name: Install uv and Python dependencies
+        working-directory: ${{ steps.root.outputs.dir }}
         shell: pwsh
         run: |
           irm https://astral.sh/uv/install.ps1 | iex
           $uvBin = "$env:USERPROFILE\.local\bin"
           $env:PATH = "$uvBin;C:\msys64\ucrt64\bin;$env:PATH"
           "$uvBin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-
           uv venv --python 3.14 --python-preference managed .venv-py314
           if ($LASTEXITCODE -ne 0) {
             uv venv --python "C:\msys64\ucrt64\bin\python.exe" .venv-py314
           }
-          uv pip install --python .venv-py314/Scripts/python.exe -r tools/requirements.txt
+          uv pip install --python .venv-py314\Scripts\python.exe -r tools\requirements.txt
 
       - name: Prepare hactool and shader translator
+        working-directory: ${{ steps.root.outputs.dir }}
         shell: pwsh
         run: |
           $env:PATH = "C:\msys64\ucrt64\bin;C:\Program Files (x86)\Microsoft Visual Studio\Installer;" + $env:PATH
@@ -86,28 +98,17 @@ jobs:
           }
 
       - name: Prepare build prerequisites
+        working-directory: ${{ steps.root.outputs.dir }}
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path "generated\v101" | Out-Null
           if (-not (Test-Path "generated\v101\layout.json")) {
-            .venv-py314\Scripts\python.exe -c "
-          import re, json, pathlib
-          txt = '\n'.join(p.read_text(errors='ignore') for p in pathlib.Path('runtime').rglob('*.h'))
-          mods = []
-          for m in re.finditer(r'#define\s+MOD_([A-Z0-9_]+)_BASE\s+(0x[0-9a-fA-F]+|[0-9]+)', txt):
-              name = m.group(1).lower()
-              base = int(m.group(2), 0)
-              sm = re.search(rf'#define\s+MOD_{m.group(1)}_SIZE\s+(0x[0-9a-fA-F]+|[0-9]+)', txt)
-              if sm:
-                  mods.append({'name': name, 'base': hex(base), 'size': hex(int(sm.group(1), 0))})
-          pathlib.Path('generated/v101/layout.json').write_text(json.dumps(mods, indent=2))
-          "
+            .venv-py314\Scripts\python.exe -c "import re, json, pathlib; txt = '\n'.join(p.read_text(errors='ignore') for p in pathlib.Path('runtime').rglob('*.h')); mods = [{'name': m.group(1).lower(), 'base': hex(int(m.group(2), 0)), 'size': hex(int(sm.group(1), 0))} for m in re.finditer(r'#define\s+MOD_([A-Z0-9_]+)_BASE\s+(0x[0-9a-fA-F]+|[0-9]+)', txt) for sm in [re.search(rf'#define\s+MOD_{m.group(1)}_SIZE\s+(0x[0-9a-fA-F]+|[0-9]+)', txt)] if sm]; pathlib.Path('generated/v101/layout.json').write_text(json.dumps(mods, indent=2))"
           }
           if (-not (Test-Path "generated\v101\layout.h")) {
             Set-Content -Path "generated\v101\layout.h" -Value @"
           #pragma once
           #include <stdint.h>
-
           #ifndef MOD_MAIN_BASE
           #define MOD_MAIN_BASE 0x0ULL
           #endif
@@ -128,6 +129,7 @@ jobs:
           }
 
       - name: Assemble Astral Chain-Setup
+        working-directory: ${{ steps.root.outputs.dir }}
         shell: pwsh
         run: |
           $env:PATH = "C:\msys64\ucrt64\bin;" + $env:PATH
@@ -137,4 +139,4 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Astral-Chain-Setup
-          path: build/release/Astral Chain-Setup.zip
+          path: ${{ steps.root.outputs.dir }}/build/release/Astral Chain-Setup.zip
