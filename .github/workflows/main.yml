@@ -66,7 +66,7 @@ jobs:
           if (-not (Test-Path "generated\v101\layout.json")) {
             .venv-py314\Scripts\python.exe -c "
           import re, json, pathlib
-          txt = pathlib.Path('runtime/layout.h').read_text()
+          txt = '\n'.join(p.read_text(errors='ignore') for p in pathlib.Path('runtime').rglob('*.h'))
           mods = []
           for m in re.finditer(r'#define\s+MOD_([A-Z0-9_]+)_BASE\s+(0x[0-9a-fA-F]+|[0-9]+)', txt):
               name = m.group(1).lower()
