@@ -112,7 +112,19 @@ jobs:
             New-Item -ItemType Directory -Force -Path "refs\MacNativeGames" | Out-Null
             Set-Content -Path "refs\MacNativeGames\LICENSE" -Value "MIT License - MacNativeGames"
           }
-
+          
+      - name: Link C:\msys64\home\Dani\astral-chain-pc-recomp
+        shell: pwsh
+        run: |
+          $src = if (Test-Path "tools\make_release.py") { (Get-Location).Path } else { Join-Path (Get-Location).Path "astral-chain-pc-recomp" }
+          $dstParent = "C:\msys64\home\Dani"
+          $dst = Join-Path $dstParent "astral-chain-pc-recomp"
+          New-Item -ItemType Directory -Force -Path $dstParent | Out-Null
+          if (Test-Path $dst) {
+            Remove-Item -Path $dst -Recurse -Force
+          }
+          cmd /c mklink /J "$dst" "$src"
+          
       - name: Assemble Astral Chain-Setup
         shell: pwsh
         run: |
