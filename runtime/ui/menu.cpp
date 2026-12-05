@@ -33,6 +33,7 @@ static thread_local int g_font_bad;
 #pragma clang diagnostic pop
 #include "ui/binds_page.h"
 #include "ui/option_rows.h"
+#include "achievements_popup.h"
 
 extern "C" {
 #include "amiibo.h"
@@ -78,6 +79,8 @@ extern "C" int vk_dlssg_max_multiplier(void);           // vk_dlssg.h: 2..6, 0 n
 extern "C" int vk_dlssg_method_offered(int m);          // vk_dlssg.h: method 1 DLSS, 2 FSR 3 runs here
 extern "C" int vk_dlssg_method_in_use(void);            // vk_dlssg.h: 0 none, 1 DLSS, 2 FSR 3
 bool tab_cheats(float scale);        // ui/cheats_tab.cpp; true: restart into the rebuild
+void tab_achievements(float scale);  // ui/achievements_tab.cpp: the Orders of the game, between Game and Sound
+const char *tab_achievements_name(void);   // its name in the menu language: "Achievements" or "Logros"
 int audout_mix_channels(void);       // ov_audout.c: what the game mixes, 2 or 6; 0 before it opened its output
 void audout_meters(float peak[6]);   // ov_audout.c: the highest sample per speaker since the last call
 void audout_test(int on);            // ov_audout.c: start (1) or stop (0) the speaker test
@@ -432,7 +435,7 @@ extern "C" void menu_vk_release(void) {
 // the pseudo-key SAVE=1 (cfg_save, as a row change does; a failed write shows the menu's save note).
 // The Cheats tab (ui/cheats_tab.cpp tab_cheats) is not listed: the cheats are not ready to be shown. Their switches
 // are still read from astralchain.ini (cheats.c).
-enum { TAB_SCREEN, TAB_GAME, TAB_SOUND, TAB_CONTROLS, TAB_MENU, TAB_MODS, TAB_COUNT };
+enum { TAB_SCREEN, TAB_GAME, TAB_ACHIEVEMENTS, TAB_SOUND, TAB_CONTROLS, TAB_MENU, TAB_MODS, TAB_COUNT };
 enum { TEST_PAGE_FRAMES = 30, TEST_SETS = 16 };
 struct TestSet { uint64_t frame; char key[64], value[64]; };
 static struct {
@@ -1271,8 +1274,8 @@ static void tab_menu(float scale) {
     opt_end();
 }
 
-static const UiTextId kTabNames[TAB_COUNT] = {UI_MENU_TAB_SCREEN,   UI_MENU_TAB_GAME,   UI_MENU_TAB_SOUND,
-                                              UI_MENU_TAB_CONTROLS, UI_MENU_TAB_MENU,   UI_MENU_TAB_MODS};
+static const UiTextId kTabNames[TAB_COUNT] = {UI_MENU_TAB_SCREEN,   UI_MENU_TAB_GAME,   UI_MENU_TAB_GAME /* Achievements: its name is drawn below */,
+                                              UI_MENU_TAB_SOUND,    UI_MENU_TAB_CONTROLS, UI_MENU_TAB_MENU,   UI_MENU_TAB_MODS};
 static int g_tab;               // the tab shown
 static int g_tab_request = -1;  // select this tab at the next layout; -1 none
 static int g_focus_page = -1;   // this tab's first row takes the cursor once it is shown; -1 none
@@ -1397,7 +1400,7 @@ static void layout_menu(uint32_t w, uint32_t h, float scale) {
     if (ImGui::BeginTabBar("##tabs", ImGuiTabBarFlags_NoTabListScrollingButtons)) {
         for (int k = 0; k < TAB_COUNT; k++) {
             char label[128];
-            snprintf(label, sizeof label, "  %s  ###tab%d", menu_text(kTabNames[k]), k);   // the id stays per language
+            snprintf(label, sizeof label, "  %s  ###tab%d", k == TAB_ACHIEVEMENTS ? tab_achievements_name() : menu_text(kTabNames[k]), k);   // the id stays per language
             if (!ImGui::BeginTabItem(label, nullptr, g_tab_request == k ? ImGuiTabItemFlags_SetSelected : 0)) continue;
             g_tab = k;
             if (g_focus_page == k) {
@@ -1412,6 +1415,7 @@ static void layout_menu(uint32_t w, uint32_t h, float scale) {
             switch (k) {
             case TAB_SCREEN: tab_screen(scale); break;
             case TAB_GAME: tab_game(scale); break;
+            case TAB_ACHIEVEMENTS: tab_achievements(scale); break;
             case TAB_MODS: tab_mods(scale); break;
             case TAB_SOUND: tab_sound(scale); break;
             case TAB_CONTROLS: tab_controls(scale); break;
@@ -1838,6 +1842,8 @@ extern "C" int menu_overlay_frame(uint64_t frame, const MenuTarget *t, const cha
     perf_tick(plat_now_ns(), t);
     shader_tick(plat_now_ns());
     amiibo_tick();
+    ach_popup_init();   
+    ach_popup_check();
     bool open = g_open.load(std::memory_order_relaxed);
     if (!open) {
         if (g_save_pending) g_save_pending = opt_save_tick(1);   // closed: the last change goes to totk.ini now
@@ -1848,7 +1854,7 @@ extern "C" int menu_overlay_frame(uint64_t frame, const MenuTarget *t, const cha
             if (const char *f = cfg_get("AC_MENU_TEST_FOCUS")) opt_focus_key(f);
             set_open(1);
             open = true;
-        } else if (!g_perf_mode && !g_shader_text[0]) {
+        } else if (!g_perf_mode && !g_shader_text[0] && !ach_popup_active()) {
             return 0;
         }
     }
@@ -1896,9 +1902,11 @@ extern "C" int menu_overlay_frame(uint64_t frame, const MenuTarget *t, const cha
     }
     ImGui_ImplVulkan_NewFrame();
     ImGui::NewFrame();
+    ach_popup_check();
     if (open) layout_menu(t->width, t->height, scale);
     perf_draw(t, scale);
     shader_draw(t, scale);
+    ach_popup_draw(); 
     ImGui::Render();
     if (open) g_save_pending = opt_save_tick(0);
     g_cost_ns += plat_now_ns() - t0;
