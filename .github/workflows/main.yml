@@ -58,6 +58,24 @@ jobs:
           $env:PATH = "C:\msys64\ucrt64\bin;C:\Program Files (x86)\Microsoft Visual Studio\Installer;" + $env:PATH
           .venv-py314\Scripts\python.exe tools\build_hactool.py
           .venv-py314\Scripts\python.exe tools\build_xlate.py
+          New-Item -ItemType Directory -Force -Path "toolchain\hactool" | Out-Null
+          if (-not (Test-Path "toolchain\hactool\hactool.exe")) {
+            $found = Get-ChildItem -Recurse -Filter "hactool.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($found) {
+              Copy-Item $found.FullName "toolchain\hactool\hactool.exe"
+            } else {
+              Invoke-WebRequest -Uri "https://github.com/SciresM/hactool/releases/download/1.4.0/hactool-1.4.0-win.zip" -OutFile "hactool.zip"
+              Expand-Archive -Path "hactool.zip" -DestinationPath "toolchain\hactool" -Force
+            }
+          }
+          if (-not (Test-Path "toolchain\hactool\LICENSE")) {
+            $lic = Get-ChildItem -Path "toolchain" -Recurse -Filter "LICENSE*" -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($lic) {
+              Copy-Item $lic.FullName "toolchain\hactool\LICENSE"
+            } else {
+              Set-Content -Path "toolchain\hactool\LICENSE" -Value "ISC License - SciresM/hactool"
+            }
+          }
 
       - name: Prepare build prerequisites
         shell: pwsh
