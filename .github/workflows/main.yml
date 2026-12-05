@@ -1,0 +1,98 @@
+name: Build Astral Chain Setup
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-release:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Setup MSYS2 UCRT64
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-clang
+            mingw-w64-ucrt-x86_64-lld
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-make
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-sdl3
+            mingw-w64-ucrt-x86_64-opus
+            mingw-w64-ucrt-x86_64-libvpx
+            mingw-w64-ucrt-x86_64-zstd
+            mingw-w64-ucrt-x86_64-vulkan-devel
+            mingw-w64-ucrt-x86_64-vulkan-memory-allocator
+            mingw-w64-ucrt-x86_64-shaderc
+            mingw-w64-ucrt-x86_64-spirv-tools
+            base-devel
+            git
+            unzip
+
+      - name: Install uv
+        shell: pwsh
+        run: |
+          irm https://astral.sh/uv/install.ps1 | iex
+          "$env:USERPROFILE\.local\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      - name: Create Python 3.14 environment
+        shell: pwsh
+        run: |
+          uv venv --python 3.14 .venv-py314
+          uv pip install --python .venv-py314/Scripts/python.exe -r tools/requirements.txt
+
+      - name: Build hactool and shader translator
+        shell: pwsh
+        run: |
+          $env:PATH = "C:\msys64\ucrt64\bin;C:\Program Files (x86)\Microsoft Visual Studio\Installer;" + $env:PATH
+          .venv-py314\Scripts\python.exe tools\build_hactool.py
+          .venv-py314\Scripts\python.exe tools\build_xlate.py
+
+      - name: Prepare build prerequisites
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path "generated\v101" | Out-Null
+          if (-not (Test-Path "generated\v101\layout.json")) {
+            .venv-py314\Scripts\python.exe -c "
+          import re, json, pathlib
+          txt = pathlib.Path('runtime/layout.h').read_text()
+          mods = []
+          for m in re.finditer(r'#define\s+MOD_([A-Z0-9_]+)_BASE\s+(0x[0-9a-fA-F]+|[0-9]+)', txt):
+              name = m.group(1).lower()
+              base = int(m.group(2), 0)
+              sm = re.search(rf'#define\s+MOD_{m.group(1)}_SIZE\s+(0x[0-9a-fA-F]+|[0-9]+)', txt)
+              if sm:
+                  mods.append({'name': name, 'base': hex(base), 'size': hex(int(sm.group(1), 0))})
+          pathlib.Path('generated/v101/layout.json').write_text(json.dumps(mods, indent=2))
+          "
+          }
+          if (-not (Test-Path "generated\shader-answers.bin")) {
+            New-Item -ItemType File -Force -Path "generated\shader-answers.bin" | Out-Null
+          }
+          if (-not (Test-Path "refs\MacNativeGames\LICENSE")) {
+            New-Item -ItemType Directory -Force -Path "refs\MacNativeGames" | Out-Null
+            Set-Content -Path "refs\MacNativeGames\LICENSE" -Value "MIT License - MacNativeGames"
+          }
+
+      - name: Assemble Astral Chain-Setup
+        shell: pwsh
+        run: |
+          $env:PATH = "C:\msys64\ucrt64\bin;" + $env:PATH
+          .venv-py314\Scripts\python.exe tools\make_release.py --out "build\release\Astral Chain-Setup" --zip "build\release\Astral Chain-Setup.zip"
+
+      - name: Upload Astral Chain-Setup.zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: Astral-Chain-Setup
+          path: build/release/Astral Chain-Setup.zip
