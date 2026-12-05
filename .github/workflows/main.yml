@@ -51,7 +51,6 @@ jobs:
           "C:\msys64\ucrt64\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 
       - name: Install uv and Python dependencies
-        working-directory: astral-chain-pc-recomp
         shell: pwsh
         run: |
           irm https://astral.sh/uv/install.ps1 | iex
@@ -65,7 +64,6 @@ jobs:
           uv pip install --python .venv-py314\Scripts\python.exe -r tools\requirements.txt
 
       - name: Prepare hactool and shader translator
-        working-directory: astral-chain-pc-recomp
         shell: pwsh
         run: |
           $env:PATH = "C:\msys64\ucrt64\bin;C:\Program Files (x86)\Microsoft Visual Studio\Installer;" + $env:PATH
@@ -86,7 +84,6 @@ jobs:
           }
 
       - name: Prepare build prerequisites
-        working-directory: astral-chain-pc-recomp
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path "generated\v101" | Out-Null
@@ -117,7 +114,6 @@ jobs:
           }
 
       - name: Assemble Astral Chain-Setup
-        working-directory: astral-chain-pc-recomp
         shell: pwsh
         run: |
           $env:PATH = "C:\msys64\ucrt64\bin;" + $env:PATH
