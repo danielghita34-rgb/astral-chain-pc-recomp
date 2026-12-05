@@ -129,7 +129,7 @@ jobs:
           }
 
       - name: Assemble Astral Chain-Setup
-        working-directory: ${{ steps.root.outputs.dir }}
+        working-directory: astral-chain-pc-recomp
         shell: pwsh
         run: |
           $env:PATH = "C:\msys64\ucrt64\bin;" + $env:PATH
@@ -139,4 +139,4 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Astral-Chain-Setup
-          path: ${{ steps.root.outputs.dir }}/build/release/Astral Chain-Setup.zip
+          path: astral-chain-pc-recomp/build/release/Astral Chain-Setup.zip
