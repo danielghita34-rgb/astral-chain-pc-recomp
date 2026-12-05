@@ -114,9 +114,11 @@ jobs:
           }
 
       - name: Assemble Astral Chain-Setup
+        working-directory: astral-chain-pc-recomp
         shell: pwsh
         run: |
           $env:PATH = "C:\msys64\ucrt64\bin;" + $env:PATH
+          .venv-py314\Scripts\python.exe tools\build_game.py --make-runtime-lib --skip-ui-catalogs --toolchain "build\release\Astral Chain-Setup\llvm" --cpu v3 --version v101 --deps "build\release\Astral Chain-Setup\runtime\deps" --ninja "build\release\Astral Chain-Setup\bin\ninja.exe" --gen "generated\v101" --out "build\release-check\rtlib-v3"
           .venv-py314\Scripts\python.exe tools\make_release.py --out "build\release\Astral Chain-Setup" --zip "build\release\Astral Chain-Setup.zip"
 
       - name: Upload Astral Chain-Setup.zip
