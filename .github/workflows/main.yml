@@ -114,15 +114,22 @@ jobs:
           }
 
       - name: Assemble Astral Chain-Setup
-        working-directory: astral-chain-pc-recomp
         shell: pwsh
         run: |
           $env:PATH = "C:\msys64\ucrt64\bin;" + $env:PATH
-          .venv-py314\Scripts\python.exe tools\build_game.py --make-runtime-lib --skip-ui-catalogs --toolchain "build\release\Astral Chain-Setup\llvm" --cpu v3 --version v101 --deps "build\release\Astral Chain-Setup\runtime\deps" --ninja "build\release\Astral Chain-Setup\bin\ninja.exe" --gen "generated\v101" --out "build\release-check\rtlib-v3"
-          .venv-py314\Scripts\python.exe tools\make_release.py --out "build\release\Astral Chain-Setup" --zip "build\release\Astral Chain-Setup.zip"
+          $proj = if (Test-Path "tools\make_release.py") { "." } elseif (Test-Path "astral-chain-pc-recomp\tools\make_release.py") { "astral-chain-pc-recomp" } else { throw "No se encontro tools\make_release.py" }
+          Push-Location $proj
+          try {
+            .venv-py314\Scripts\python.exe tools\build_game.py --make-runtime-lib --skip-ui-catalogs --toolchain "build\release\Astral Chain-Setup\llvm" --cpu v3 --version v101 --deps "build\release\Astral Chain-Setup\runtime\deps" --ninja "build\release\Astral Chain-Setup\bin\ninja.exe" --gen "generated\v101" --out "build\release-check\rtlib-v3"
+            .venv-py314\Scripts\python.exe tools\make_release.py --out "build\release\Astral Chain-Setup" --zip "build\release\Astral Chain-Setup.zip"
+          } finally {
+            Pop-Location
+          }
 
       - name: Upload Astral Chain-Setup.zip
         uses: actions/upload-artifact@v4
         with:
           name: Astral-Chain-Setup
-          path: astral-chain-pc-recomp/build/release/Astral Chain-Setup.zip
+          path: |
+            build/release/Astral Chain-Setup.zip
+            astral-chain-pc-recomp/build/release/Astral Chain-Setup.zip
