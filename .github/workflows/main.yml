@@ -6,6 +6,10 @@ on:
 jobs:
   build-release:
     runs-on: windows-latest
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: pwsh
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -15,45 +19,24 @@ jobs:
         with:
           dotnet-version: "10.0.x"
 
-      - name: Setup MSYS2 UCRT64
-        uses: msys2/setup-msys2@v2
-        with:
-          msystem: UCRT64
-          update: true
-          install: >-
-            mingw-w64-ucrt-x86_64-clang
-            mingw-w64-ucrt-x86_64-lld
-            mingw-w64-ucrt-x86_64-ninja
-            mingw-w64-ucrt-x86_64-gcc
-            mingw-w64-ucrt-x86_64-make
-            mingw-w64-ucrt-x86_64-pkgconf
-            mingw-w64-ucrt-x86_64-sdl3
-            mingw-w64-ucrt-x86_64-opus
-            mingw-w64-ucrt-x86_64-libvpx
-            mingw-w64-ucrt-x86_64-zstd
-            mingw-w64-ucrt-x86_64-vulkan-devel
-            mingw-w64-ucrt-x86_64-vulkan-memory-allocator
-            mingw-w64-ucrt-x86_64-vulkan-validation-layers
-            mingw-w64-ucrt-x86_64-shaderc
-            mingw-w64-ucrt-x86_64-spirv-tools
-            mingw-w64-ucrt-x86_64-python
-            base-devel
-            git
-            unzip
-
-      - name: Ensure shaderc and spirv-tools in C:\msys64
-        shell: pwsh
+      # The build scripts look for MSYS2 at C:\msys64\ucrt64\bin, which is the MSYS2 the runner image already has.
+      # (The msys2/setup-msys2 action installs into another folder, so its packages were never seen by the scripts.)
+      - name: Install MSYS2 packages in C:\msys64
         run: |
+          $ErrorActionPreference = 'Stop'
           $env:MSYSTEM = "UCRT64"
-          C:\msys64\usr\bin\bash.exe -lc "pacman -Sy --noconfirm --needed mingw-w64-ucrt-x86_64-shaderc mingw-w64-ucrt-x86_64-spirv-tools mingw-w64-ucrt-x86_64-clang mingw-w64-ucrt-x86_64-lld mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-sdl3 mingw-w64-ucrt-x86_64-opus mingw-w64-ucrt-x86_64-libvpx mingw-w64-ucrt-x86_64-zstd mingw-w64-ucrt-x86_64-vulkan-devel mingw-w64-ucrt-x86_64-vulkan-memory-allocator"
-          foreach ($t in "glslc","spirv-val","spirv-dis") {
-            if (-not (Test-Path "C:\msys64\ucrt64\bin\$t.exe")) { throw "$t.exe no encontrado en C:\msys64\ucrt64\bin" }
+          $p = "mingw-w64-ucrt-x86_64-"
+          $pkgs = ("clang lld ninja gcc make pkgconf sdl3 opus libvpx zstd vulkan-devel vulkan-memory-allocator vulkan-validation-layers shaderc spirv-tools".Split(" ") | ForEach-Object { "$p$_" }) -join " "
+          & C:\msys64\usr\bin\bash.exe -lc "pacman -Sy --noconfirm --needed $pkgs base-devel git unzip"
+          if ($LASTEXITCODE -ne 0) { throw "pacman failed ($LASTEXITCODE)" }
+          foreach ($t in "clang","ld.lld","ninja","gcc","glslc","spirv-val","spirv-dis") {
+            if (-not (Test-Path "C:\msys64\ucrt64\bin\$t.exe")) { throw "$t.exe not found in C:\msys64\ucrt64\bin" }
           }
           "C:\msys64\ucrt64\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 
       - name: Install uv and Python dependencies
-        shell: pwsh
         run: |
+          $ErrorActionPreference = 'Stop'
           irm https://astral.sh/uv/install.ps1 | iex
           $uvBin = "$env:USERPROFILE\.local\bin"
           $env:PATH = "$uvBin;C:\msys64\ucrt64\bin;$env:PATH"
@@ -61,88 +44,57 @@ jobs:
           uv venv --python 3.14 --python-preference managed .venv-py314
           if ($LASTEXITCODE -ne 0) {
             uv venv --python "C:\msys64\ucrt64\bin\python.exe" .venv-py314
+            if ($LASTEXITCODE -ne 0) { throw "could not create the Python 3.14 environment" }
           }
           uv pip install --python .venv-py314\Scripts\python.exe -r tools\requirements.txt
+          if ($LASTEXITCODE -ne 0) { throw "pip install failed" }
 
-      - name: Prepare hactool and shader translator
-        shell: pwsh
+      # tools/build_hactool.py builds the patched hactool (the BKTR fixes the update merge needs). A stock hactool
+      # would fail on the 1.0.1 update, so there is no fallback download: if it is missing, the build stops here.
+      - name: Build hactool and the shader translator
         run: |
+          $ErrorActionPreference = 'Stop'
           $env:PATH = "C:\msys64\ucrt64\bin;C:\Program Files (x86)\Microsoft Visual Studio\Installer;" + $env:PATH
           .venv-py314\Scripts\python.exe tools\build_hactool.py
+          if ($LASTEXITCODE -ne 0) { throw "build_hactool.py failed" }
           .venv-py314\Scripts\python.exe tools\build_xlate.py
-          New-Item -ItemType Directory -Force -Path "toolchain\hactool" | Out-Null
-          if (-not (Test-Path "toolchain\hactool\hactool.exe")) {
-            $found = Get-ChildItem -Recurse -Filter "hactool.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
-            if ($found) {
-              Copy-Item $found.FullName "toolchain\hactool\hactool.exe" -Force
-            } else {
-              Invoke-WebRequest -Uri "https://github.com/SciresM/hactool/releases/download/1.4.0/hactool-1.4.0-win.zip" -OutFile "hactool.zip"
-              Expand-Archive -Path "hactool.zip" -DestinationPath "toolchain\hactool" -Force
-            }
-          }
-          if (-not (Test-Path "toolchain\hactool\LICENSE")) {
-            Set-Content -Path "toolchain\hactool\LICENSE" -Value "ISC License - SciresM/hactool"
+          if ($LASTEXITCODE -ne 0) { throw "build_xlate.py failed" }
+          foreach ($f in "toolchain\hactool\hactool.exe", "toolchain\hactool\LICENSE", "build\xlate\ac_xlate.exe") {
+            if (-not (Test-Path $f)) { throw "$f was not produced" }
           }
 
-      - name: Prepare build prerequisites
-        shell: pwsh
+      # License text that tools/make_release.py copies into the release (pinned commit of tools/fetch_refs.sh).
+      - name: Fetch the MacNativeGames license
         run: |
-          New-Item -ItemType Directory -Force -Path "generated\v101" | Out-Null
-          if (-not (Test-Path "generated\v101\layout.json")) {
-            .venv-py314\Scripts\python.exe -c "import re, json, pathlib; txt = '\n'.join(p.read_text(errors='ignore') for p in pathlib.Path('runtime').rglob('*.h')); mods = [{'name': m.group(1).lower(), 'base': hex(int(m.group(2), 0)), 'size': hex(int(sm.group(1), 0))} for m in re.finditer(r'#define\s+MOD_([A-Z0-9_]+)_BASE\s+(0x[0-9a-fA-F]+|[0-9]+)', txt) for sm in [re.search(rf'#define\s+MOD_{m.group(1)}_SIZE\s+(0x[0-9a-fA-F]+|[0-9]+)', txt)] if sm]; pathlib.Path('generated/v101/layout.json').write_text(json.dumps(mods, indent=2))"
-          }
-          if (-not (Test-Path "generated\v101\layout.h")) {
-            Set-Content -Path "generated\v101\layout.h" -Value @"
-          #pragma once
-          #include <stdint.h>
-          #ifndef MOD_MAIN_BASE
-          #define MOD_MAIN_BASE 0x0ULL
-          #endif
-          #ifndef MOD_MAIN_SIZE
-          #define MOD_MAIN_SIZE 0x0ULL
-          #endif
-          #ifndef MOD_COUNT
-          #define MOD_COUNT 1
-          #endif
-          "@
-          }
-          if (-not (Test-Path "generated\shader-answers.bin")) {
-            New-Item -ItemType File -Force -Path "generated\shader-answers.bin" | Out-Null
-          }
-          if (-not (Test-Path "refs\MacNativeGames\LICENSE")) {
-            New-Item -ItemType Directory -Force -Path "refs\MacNativeGames" | Out-Null
-            Set-Content -Path "refs\MacNativeGames\LICENSE" -Value "MIT License - MacNativeGames"
-          }
-          
-      - name: Link C:\msys64\home\Dani\astral-chain-pc-recomp
-        shell: pwsh
+          $ErrorActionPreference = 'Stop'
+          $dir = "refs\MacNativeGames"
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          git -C $dir init -q
+          git -C $dir remote add origin https://github.com/ly05010419/MacNativeGames.git
+          git -C $dir fetch -q --depth 1 origin b75be8cfa704df3701e86130c8ced268e79d6b11
+          if ($LASTEXITCODE -ne 0) { throw "could not fetch MacNativeGames" }
+          git -C $dir checkout -q FETCH_HEAD
+          if (-not (Test-Path "$dir\LICENSE")) { throw "refs\MacNativeGames\LICENSE is missing" }
+
+      # generated/v101/layout.* and generated/shader-answers.bin (see the script's docstring).
+      - name: Prepare generated inputs
         run: |
-          $src = if (Test-Path "tools\make_release.py") { (Get-Location).Path } else { Join-Path (Get-Location).Path "astral-chain-pc-recomp" }
-          $dstParent = "C:\msys64\home\Dani"
-          $dst = Join-Path $dstParent "astral-chain-pc-recomp"
-          New-Item -ItemType Directory -Force -Path $dstParent | Out-Null
-          if (Test-Path $dst) {
-            Remove-Item -Path $dst -Recurse -Force
-          }
-          cmd /c mklink /J "$dst" "$src"
-          
+          $ErrorActionPreference = 'Stop'
+          .venv-py314\Scripts\python.exe .github\scripts\prepare_ci_inputs.py
+          if ($LASTEXITCODE -ne 0) { throw "prepare_ci_inputs.py failed" }
+
       - name: Assemble Astral Chain-Setup
-        shell: pwsh
         run: |
+          $ErrorActionPreference = 'Stop'
           $env:PATH = "C:\msys64\ucrt64\bin;" + $env:PATH
-          $proj = if (Test-Path "tools\make_release.py") { "." } elseif (Test-Path "astral-chain-pc-recomp\tools\make_release.py") { "astral-chain-pc-recomp" } else { throw "No se encontro tools\make_release.py" }
-          Push-Location $proj
-          try {
-            .venv-py314\Scripts\python.exe tools\build_game.py --make-runtime-lib --skip-ui-catalogs --toolchain "build\release\Astral Chain-Setup\llvm" --cpu v3 --version v101 --deps "build\release\Astral Chain-Setup\runtime\deps" --ninja "build\release\Astral Chain-Setup\bin\ninja.exe" --gen "generated\v101" --out "build\release-check\rtlib-v3"
-            .venv-py314\Scripts\python.exe tools\make_release.py --out "build\release\Astral Chain-Setup" --zip "build\release\Astral Chain-Setup.zip"
-          } finally {
-            Pop-Location
-          }
+          .venv-py314\Scripts\python.exe tools\make_release.py --out "build\release\Astral Chain-Setup" --zip "build\release\Astral Chain-Setup.zip"
+          if ($LASTEXITCODE -ne 0) { throw "make_release.py failed ($LASTEXITCODE)" }
 
       - name: Upload Astral Chain-Setup.zip
         uses: actions/upload-artifact@v4
         with:
           name: Astral-Chain-Setup
-          path: |
-            build/release/Astral Chain-Setup.zip
-            astral-chain-pc-recomp/build/release/Astral Chain-Setup.zip
+          path: build/release/Astral Chain-Setup.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
