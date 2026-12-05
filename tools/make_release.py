@@ -583,13 +583,22 @@ def check_bundle(out):
     errors = [e['id'] for e in events if e['type'] == 'error']
     started = any(e['type'] == 'start' and e.get('release') == (out / 'VERSION').read_text().strip() for e in events)
     steps = [e['phase'] for e in events if e['type'] == 'progress']
-    if errors != ['check.inputs_needed'] or not started or 'inputs' not in steps:
+    # CI runners (GitHub Actions) have no GPU: the host check stops at check.vulkan_no_device before the game files.
+    no_gpu_ci = bool(os.environ.get('CI')) and errors == ['check.vulkan_no_device'] and started
+    if no_gpu_ci:
+        print('bundle check: no Vulkan device on this CI runner; skipping the installer runs that need a GPU')
+    elif errors != ['check.inputs_needed'] or not started or 'inputs' not in steps:
         sys.exit(f'bundle check: exit {r.returncode}, errors {errors}, release read {started}\n{r.stdout[-2000:]}\n{r.stderr[-2000:]}')
-    print(f'bundle check: the installer ran the host check from the folder and stopped at the game files (exit {r.returncode})')
+    else:
+        print(f'bundle check: the installer ran the host check from the folder and stopped at the game files (exit {r.returncode})')
     r = subprocess.run([py, '-m', 'installer.gui', '--selftest'], cwd=out, env=env, capture_output=True, text=True, timeout=300)
     if r.returncode:
         sys.exit(f'bundle check: window selftest exit {r.returncode}\n{r.stdout[-2000:]}\n{r.stderr[-2000:]}')
     print('bundle check: the window built every screen in both languages and closed')
+    if no_gpu_ci:
+        check_manifest(out)
+        print('bundle check: window selftest and recomplauncher.json verified (GPU-dependent runs skipped on CI)')
+        return
     # What RecompLauncher's prepare step runs (recomplauncher.json), from the folder it starts it in
     r = subprocess.run([py, '-m', 'installer', '--lang', 'auto', '--dest', chk / 'install', '--temp', chk / 'temp',
                         '--progress-lines'], cwd=out / 'python', env=env, capture_output=True, text=True,
