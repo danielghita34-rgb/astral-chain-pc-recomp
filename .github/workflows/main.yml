@@ -41,12 +41,13 @@ jobs:
             git
             unzip
 
-      - name: Ensure C:\msys64 points to MSYS2 root
+      - name: Ensure shaderc and spirv-tools in C:\msys64
         shell: pwsh
         run: |
-          if (-not (Test-Path "C:\msys64")) {
-            $msysRoot = (Get-Item (Get-Command pacman).Source).Directory.Parent.Parent.FullName
-            cmd /c mklink /J "C:\msys64" "$msysRoot"
+          $env:MSYSTEM = "UCRT64"
+          C:\msys64\usr\bin\bash.exe -lc "pacman -Sy --noconfirm --needed mingw-w64-ucrt-x86_64-shaderc mingw-w64-ucrt-x86_64-spirv-tools mingw-w64-ucrt-x86_64-clang mingw-w64-ucrt-x86_64-lld mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-sdl3 mingw-w64-ucrt-x86_64-opus mingw-w64-ucrt-x86_64-libvpx mingw-w64-ucrt-x86_64-zstd mingw-w64-ucrt-x86_64-vulkan-devel mingw-w64-ucrt-x86_64-vulkan-memory-allocator"
+          foreach ($t in "glslc","spirv-val","spirv-dis") {
+            if (-not (Test-Path "C:\msys64\ucrt64\bin\$t.exe")) { throw "$t.exe no encontrado en C:\msys64\ucrt64\bin" }
           }
           "C:\msys64\ucrt64\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 
