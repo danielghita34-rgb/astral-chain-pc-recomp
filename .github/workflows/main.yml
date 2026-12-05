@@ -40,6 +40,14 @@ jobs:
             git
             unzip
 
+      - name: Link MSYS2 to C:\msys64
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "C:\msys64")) {
+            $msysRoot = (Get-Item (Get-Command pacman).Source).Directory.Parent.Parent.FullName
+            cmd /c mklink /J "C:\msys64" "$msysRoot"
+          }
+
       - name: Install uv
         shell: pwsh
         run: |
